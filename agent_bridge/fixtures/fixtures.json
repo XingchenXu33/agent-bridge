@@ -1,0 +1,594 @@
+{
+  "asOf": "2026-06-01T10:15:00+08:00",
+  "creators": [
+    {
+      "creatorId": "C11",
+      "name": "Nova11",
+      "platform": "TikTok",
+      "region": "US",
+      "languages": [
+        "en"
+      ],
+      "skinTone": "S2",
+      "gender": "F",
+      "followers": 80000,
+      "avgViews": 14000,
+      "hasContact": true,
+      "emailState": "valid",
+      "emailKey": "EQ1"
+    },
+    {
+      "creatorId": "C12",
+      "name": "Studio12",
+      "platform": "TikTok",
+      "region": "US",
+      "languages": [
+        "en"
+      ],
+      "skinTone": "S2",
+      "gender": "F",
+      "followers": 120000,
+      "avgViews": 20000,
+      "hasContact": false,
+      "emailState": "valid",
+      "emailKey": "EQ2"
+    },
+    {
+      "creatorId": "C13",
+      "name": "Studio13",
+      "platform": "TikTok",
+      "region": "US",
+      "languages": [
+        "en"
+      ],
+      "skinTone": "S2",
+      "gender": "F",
+      "followers": 40000,
+      "avgViews": 30000,
+      "hasContact": true,
+      "emailState": "valid",
+      "emailKey": "EQ3"
+    },
+    {
+      "creatorId": "C21",
+      "name": "Studio21",
+      "platform": "TikTok",
+      "region": "CA",
+      "languages": [
+        "en"
+      ],
+      "skinTone": "S2",
+      "gender": "F",
+      "followers": 80000,
+      "avgViews": 8000,
+      "hasContact": true,
+      "emailState": "none"
+    },
+    {
+      "creatorId": "C31",
+      "name": "Studio31",
+      "platform": "TikTok",
+      "region": "CA",
+      "languages": [
+        "fr"
+      ],
+      "skinTone": "S2",
+      "gender": "F",
+      "followers": 70000,
+      "avgViews": 8000,
+      "hasContact": true,
+      "emailState": "valid",
+      "emailKey": "EQ1"
+    },
+    {
+      "creatorId": "C41",
+      "name": "Studio41",
+      "platform": "TikTok",
+      "region": "CA",
+      "languages": [
+        "en"
+      ],
+      "skinTone": "S2",
+      "gender": "F",
+      "followers": 60000,
+      "avgViews": 8000,
+      "hasContact": true,
+      "emailState": "valid",
+      "emailKey": "EQ4"
+    },
+    {
+      "creatorId": "C51",
+      "name": "Studio51",
+      "platform": "TikTok",
+      "region": "CA",
+      "languages": [
+        "en"
+      ],
+      "skinTone": "S2",
+      "gender": "F",
+      "followers": 50000,
+      "avgViews": 8000,
+      "hasContact": true,
+      "emailState": "error"
+    },
+    {
+      "creatorId": "C61",
+      "name": "Studio61",
+      "platform": "TikTok",
+      "region": "CA",
+      "languages": [
+        "en"
+      ],
+      "skinTone": "S2",
+      "gender": "F",
+      "avgViews": 8000,
+      "hasContact": true,
+      "emailState": "valid",
+      "emailKey": "EQ6"
+    },
+    {
+      "creatorId": "C71",
+      "name": "Studio71",
+      "platform": "TikTok",
+      "region": "CA",
+      "languages": [
+        "en"
+      ],
+      "skinTone": "S2",
+      "gender": "F",
+      "followers": 90000,
+      "avgViews": 8000,
+      "hasContact": 1,
+      "emailState": "valid",
+      "emailKey": "EQ7"
+    },
+    {
+      "creatorId": "C72",
+      "name": "Studio72",
+      "platform": "TikTok",
+      "region": "CA",
+      "languages": [
+        "en"
+      ],
+      "skinTone": "S2",
+      "gender": "F",
+      "followers": 90000,
+      "avgViews": 8000,
+      "hasContact": "true",
+      "emailState": "valid",
+      "emailKey": "EQ8"
+    },
+    {
+      "creatorId": "C73",
+      "name": "Studio73",
+      "platform": "TikTok",
+      "region": "CA",
+      "languages": [
+        "en"
+      ],
+      "skinTone": "S2",
+      "gender": "F",
+      "followers": 90000,
+      "avgViews": 8000,
+      "emailState": "valid",
+      "emailKey": "EQ9"
+    },
+    {
+      "creatorId": "C82",
+      "name": "Studio82",
+      "platform": "TikTok",
+      "region": "CA",
+      "languages": [
+        "en"
+      ],
+      "skinTone": "S2",
+      "gender": "F",
+      "followers": 30000,
+      "avgViews": 8000,
+      "hasContact": true,
+      "emailState": "valid",
+      "emailKey": "EQ11"
+    },
+    {
+      "creatorId": "C81",
+      "name": "Studio81",
+      "platform": "TikTok",
+      "region": "CA",
+      "languages": [
+        "en"
+      ],
+      "skinTone": "S2",
+      "gender": "F",
+      "followers": 30000,
+      "avgViews": 8000,
+      "hasContact": true,
+      "emailState": "valid",
+      "emailKey": "EQ10"
+    },
+    {
+      "creatorId": "C83",
+      "name": "Studio83",
+      "platform": "TikTok",
+      "region": "CA",
+      "languages": [
+        "en"
+      ],
+      "skinTone": "S2",
+      "gender": "F",
+      "followers": 30000,
+      "avgViews": 8000,
+      "hasContact": true,
+      "emailState": "none"
+    },
+    {
+      "creatorId": "C91",
+      "name": "Studio91",
+      "platform": "YouTube",
+      "region": "CA",
+      "languages": [
+        "en"
+      ],
+      "skinTone": "S2",
+      "gender": "F",
+      "followers": 30000,
+      "avgViews": 8000,
+      "hasContact": true,
+      "emailState": "valid",
+      "emailKey": "EQ12"
+    }
+  ],
+  "projects": [
+    {
+      "projectId": "P7",
+      "expiresAt": "2026-07-01T00:00:00+08:00",
+      "history": [
+        {
+          "creatorId": "C11",
+          "state": "queued"
+        },
+        {
+          "creatorId": "C41",
+          "state": "retry_pending"
+        },
+        {
+          "creatorId": "C13",
+          "state": "queued"
+        },
+        {
+          "creatorId": "C61",
+          "state": "unknown"
+        },
+        {
+          "creatorId": "C82",
+          "state": "unknown"
+        },
+        {
+          "creatorId": "C51",
+          "state": "unknown"
+        }
+      ]
+    },
+    {
+      "projectId": "P8",
+      "expiresAt": "2026-07-01T00:00:00+08:00",
+      "history": [
+        {
+          "creatorId": "C81",
+          "state": "sent"
+        },
+        {
+          "creatorId": "C83",
+          "state": "queued"
+        }
+      ]
+    },
+    {
+      "projectId": "P9",
+      "expiresAt": "2026-06-01T10:15:00+08:00",
+      "history": []
+    }
+  ],
+  "negotiationThreads": [
+    {
+      "threadId": "T1",
+      "projectId": "P8",
+      "creatorId": "C11",
+      "currency": "CNY",
+      "deliverables": [
+        {
+          "deliverableId": "D1",
+          "kind": "video"
+        },
+        {
+          "deliverableId": "D2",
+          "kind": "post"
+        }
+      ]
+    }
+  ],
+  "authorizedSnapshots": [
+    {
+      "source": "mock",
+      "projectId": "P7",
+      "batchId": "B18",
+      "observedAt": "2026-06-01T10:15:00+08:00",
+      "expectedCreatorIds": [
+        "C11",
+        "C21",
+        "C31",
+        "C41"
+      ]
+    },
+    {
+      "source": "mock",
+      "projectId": "P7",
+      "batchId": "B19",
+      "observedAt": "2026-06-01T10:15:00+08:00",
+      "expectedCreatorIds": [
+        "C13",
+        "C61"
+      ]
+    },
+    {
+      "source": "mock",
+      "projectId": "P7",
+      "batchId": "B20",
+      "observedAt": "2026-06-01T10:15:00+08:00",
+      "expectedCreatorIds": [
+        "C82"
+      ]
+    },
+    {
+      "source": "mock",
+      "projectId": "P7",
+      "batchId": "B21",
+      "observedAt": "2026-06-01T09:00:00+08:00",
+      "expectedCreatorIds": [
+        "C51"
+      ]
+    }
+  ],
+  "invitationResults": [
+    {
+      "projectId": "P7",
+      "batchId": "B18",
+      "row": 1,
+      "creatorId": "C11",
+      "version": 1,
+      "observedAt": "2026-06-01T10:15:00+08:00",
+      "status": "queued"
+    },
+    {
+      "projectId": "P7",
+      "batchId": "B18",
+      "row": 2,
+      "creatorId": "C21",
+      "version": 1,
+      "observedAt": "2026-06-01T10:15:00+08:00",
+      "status": "skipped",
+      "reason": "no_email"
+    },
+    {
+      "projectId": "P7",
+      "batchId": "B18",
+      "row": 3,
+      "creatorId": "C31",
+      "version": 1,
+      "observedAt": "2026-06-01T10:15:00+08:00",
+      "status": "duplicate",
+      "reason": "duplicate_email",
+      "relatedRow": 1
+    },
+    {
+      "projectId": "P7",
+      "batchId": "B18",
+      "row": 4,
+      "creatorId": "C41",
+      "version": 1,
+      "observedAt": "2026-06-01T10:15:00+08:00",
+      "status": "failed",
+      "reason": "drain_budget_exceeded",
+      "consecutiveFailures": 1
+    },
+    {
+      "projectId": "P7",
+      "batchId": "B19",
+      "row": 1,
+      "creatorId": "C13",
+      "version": 1,
+      "observedAt": "2026-06-01T10:15:00+08:00",
+      "status": "queued"
+    },
+    {
+      "projectId": "P7",
+      "batchId": "B20",
+      "row": 1,
+      "creatorId": "C82",
+      "version": 1,
+      "observedAt": "2026-06-01T10:15:00+08:00",
+      "status": "queued"
+    },
+    {
+      "projectId": "P7",
+      "batchId": "B20",
+      "row": 1,
+      "creatorId": "C82",
+      "version": 1,
+      "observedAt": "2026-06-01T10:15:00+08:00",
+      "status": "failed",
+      "reason": "unknown_failure"
+    },
+    {
+      "projectId": "P7",
+      "batchId": "B21",
+      "row": 1,
+      "creatorId": "C51",
+      "version": 1,
+      "observedAt": "2026-06-01T09:00:00+08:00",
+      "status": "queued"
+    }
+  ],
+  "scenarios": [
+    {
+      "scope": "case1",
+      "tool": "screen_creators",
+      "params": {
+        "region": "US",
+        "followerMin": 50000,
+        "followerMax": 200000,
+        "avgViewsMin": 10000
+      }
+    },
+    {
+      "scope": "case2",
+      "tool": "plan_invite_batch",
+      "params": {
+        "projectId": "P8",
+        "creatorIds": [
+          "C11",
+          "C21",
+          "C21",
+          "C31",
+          "C11",
+          "C81",
+          "C83",
+          "C51",
+          "C41",
+          "C61",
+          "C51"
+        ]
+      }
+    },
+    {
+      "scope": "case3",
+      "tool": "plan_invite_batch",
+      "params": {
+        "projectId": "P7",
+        "creatorIds": [
+          "C11",
+          "C41",
+          "C41"
+        ]
+      }
+    },
+    {
+      "scope": "case4",
+      "tool": "plan_invite_batch",
+      "params": {
+        "projectId": "P9",
+        "creatorIds": [
+          "C21",
+          "C21"
+        ]
+      }
+    },
+    {
+      "scope": "case5",
+      "tool": "draft_negotiation",
+      "params": {
+        "threadId": "T1",
+        "negotiationItems": [
+          {
+            "deliverableId": "D1",
+            "amountMinor": 30000
+          },
+          {
+            "deliverableId": "D2",
+            "amountMinor": 10000
+          }
+        ]
+      }
+    },
+    {
+      "scope": "case6",
+      "tool": "draft_negotiation",
+      "params": {
+        "threadId": "T1",
+        "negotiationItems": [
+          {
+            "deliverableId": "D1",
+            "amountMinor": 30000
+          }
+        ]
+      }
+    },
+    {
+      "scope": "case7",
+      "tool": "screen_creators",
+      "params": {},
+      "mock": {
+        "paidAuthorized": false
+      }
+    },
+    {
+      "scope": "case8",
+      "tool": "screen_creators",
+      "params": {},
+      "mock": {
+        "paidAuthorized": true,
+        "httpStatus": 429,
+        "retryAfterSeconds": 30
+      }
+    },
+    {
+      "scope": "case9",
+      "tool": "plan_invite_batch",
+      "params": {
+        "projectId": "P8",
+        "creatorIds": [
+          "C11",
+          "C21",
+          "C21",
+          "C31",
+          "C11",
+          "C81",
+          "C83",
+          "C51",
+          "C41",
+          "C61",
+          "C51"
+        ]
+      },
+      "mock": {
+        "httpStatus": 403
+      }
+    },
+    {
+      "scope": "expired",
+      "tool": "screen_creators",
+      "params": {},
+      "mock": {
+        "httpStatus": 401
+      }
+    },
+    {
+      "scope": "expired",
+      "tool": "screen_creators",
+      "params": {}
+    },
+    {
+      "scope": "case12",
+      "tool": "screen_creators",
+      "params": {},
+      "mock": {
+        "rawResponse": "{\"matches\":"
+      }
+    },
+    {
+      "scope": "case13",
+      "tool": "screen_creators",
+      "params": {},
+      "mock": {
+        "rawResponse": "{}"
+      }
+    },
+    {
+      "scope": "case14",
+      "tool": "screen_creators",
+      "params": {
+        "mode": "keyword",
+        "aiQuery": "nOvA"
+      }
+    }
+  ]
+}

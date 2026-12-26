@@ -1,0 +1,14 @@
+creator input=9 invalid_response
+creator input=10 invalid_response
+creator input=11 missing_field
+scenario input=2 row=8 email_resolution_failed
+scenario input=8 rate_limited retryAfterSeconds=30
+scenario input=9 forbidden
+scenario input=10 unauthenticated
+scenario input=11 session_stopped
+scenario input=12 invalid_json
+scenario input=13 missing_field
+receipt input=15 row=4 drain_budget_exceeded
+receipt input=16 row=2 missing_receipt
+receipt input=17 row=1 conflicting_receipt
+receipt input=18 row=1 stale_snapshot

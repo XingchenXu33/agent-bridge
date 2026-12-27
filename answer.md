@@ -212,9 +212,9 @@
 
 |必填字段|含义与判定规则|
 |---|---|
-|`category`|按下一步分类。批次回查优先取需补信息，其次需人确认，最后可推进。同类选原行号最小的动作。认证与限流按独立请求处理|
-|`confidence`|证据对当前判断的支持程度。明确拒绝、跳过、待重试可为 1，缺回执或回执冲突为 0。汇总按全部、部分、无可信行分别取 1、0.5、0。即使为 1，也不能推断发送成功|
-|`blockers`|保留影响处理的原因码，汇总按行序去重。可推进也可能有阻碍，例如原任务待重试|
+|`category`|按下一步分类。批次容量冲突优先转需人确认。其余批次先取需补信息，其次需人确认，最后可推进。同类选原行号最小的动作。认证与限流按独立请求处理|
+|`confidence`|证据对当前判断的支持程度。明确拒绝、跳过、待重试可为 1，缺回执或回执冲突为 0。容量冲突时汇总为 0，否则按全部、部分、无可信行分别取 1、0.5、0。即使为 1，也不能推断发送成功|
+|`blockers`|保留影响处理的原因码，汇总按行序去重，批次冲突码追加在最后。可推进也可能有阻碍，例如原任务待重试|
 |`recommended_next_action`|只给一个建议动作键，不授予执行权限。汇总动作不覆盖各行的处理要求|
 |`evidence`|单项引用一条证据，汇总以清单开头，随后按原序列出每行证据，缺行也保留对应位置并标未知|
 
@@ -225,7 +225,7 @@
 |429|成本受限 · `rate_limited` → `backoff`|接入时由 n8n 按 `Retry-After` 退避。CLI 只给建议，等待值缺失或不在 1–86400 整数秒内时改 `stop`，转人工|
 |401|需人确认 · `unauthenticated` → `reauthenticate`|停止同会话，后续记 `session_stopped`，独立场景继续|
 |403|越权拒绝 · `forbidden` → `request_access`|管理员核权限，不披露对象，不切换身份重试|
-|`failed/drain_budget_exceeded`|可推进 · `server_retry`，保留 failed 和原码|Agent 不重建邀请。投递服务每 15 秒最多认领 5 条。30000ms 到期时仅已认领未投递行需下轮重试原任务，未认领行保持排队。空正文不发|
+|`failed/drain_budget_exceeded`（无冲突、未达升级阈值）|可推进 · `server_retry`，保留 failed 和原码|Agent 不重建邀请。投递服务每 15 秒最多认领 5 条。30000ms 到期时仅已认领未投递行需下轮重试原任务，未认领行保持排队。空正文不发|
 |同任务连续预算失败至少两次（暂定）|需人确认 · 追加 `repeated_failure` → `check_original`|次数只取受信记录，负责人核查，仍提示服务端重试原任务，不重建邀请|
 
 <details>
@@ -241,7 +241,7 @@
   "properties": {
     "category": {"type":"string","enum":["可推进","需补信息","需人确认","越权拒绝","成本受限"]},
     "confidence": {"type":"number","minimum":0,"maximum":1,"enum":[0,0.5,1]},
-    "blockers": {"type":"array","items":{"$ref":"#/definitions/code"},"minItems":0,"maxItems":32,"uniqueItems":true},
+    "blockers": {"type":"array","items":{"$ref":"#/definitions/code"},"minItems":0,"maxItems":34,"uniqueItems":true},
     "recommended_next_action": {
       "type": "string",
       "enum": [
@@ -266,6 +266,9 @@
     "evidence": {
       "type": "array",
       "items": {
+        "properties": {
+          "code": {"not":{"enum":["duplicate_queue_conflict","batch_capacity_conflict"]}}
+        },
         "oneOf": [
           {"$ref":"#/definitions/local"},
           {"$ref":"#/definitions/service"},
@@ -311,6 +314,8 @@
         "item_count_mismatch",
         "missing_receipt",
         "conflicting_receipt",
+        "duplicate_queue_conflict",
+        "batch_capacity_conflict",
         "stale_snapshot",
         "unknown_result",
         "approval_required",
@@ -443,6 +448,7 @@
         "version": {"type":"integer","minimum":1,"maximum":9007199254740991},
         "code": {"$ref":"#/definitions/code"},
         "relatedRow": {"type":"integer","minimum":1,"maximum":1000},
+        "firstRow": {"type":"integer","minimum":1,"maximum":999},
         "consecutiveFailures": {"type":"integer","minimum":1,"maximum":9007199254740991}
       }
     },
@@ -472,9 +478,17 @@
 
 **如何核验证据**　`local` 只能证明本地判断或校验缺口，`mock` 表示虚构数据。本地契约不接收生产事件。接入生产时须另验来源及任务身份，凭独立发送记录确认发出，凭送达凭证确认送达。
 
-- `decision` 校验行语义，`safe_decision` 按受信证据重算并逐字段比对。篡改分类或建议动作会得到 `invalid_response`。预演的 `proposed` 必须有组号，阻碍为 `approval_required`。回执的 `queued` 只证明入队，不能带失败码。
-- **回查先取授权清单。** 按项目、批次、原行号关联并核达人 ID。时间转 UTC，清单和所选回执须在 `asOf` 前 30 分钟内（含端点），回执不得晚于清单。全有版本取最高版，全无版本取最新时刻。等价重放合并，版本混用、同版异值、无版本同刻异值或升版时间倒退均报冲突。缺行或过旧标未知，不能用别批记录补齐。
-- **重复邮箱的核验（本地假设）。** `duplicate_email` 须指向同批更早的另一达人，且目标行已核实为 `queued` 或 `failed/drain_budget_exceeded`。两者都能证明曾入队。`empty_content` 无法证明曾占用邮箱。关联不可信时改为 `unknown/conflicting_receipt`，不用当前档案推断历史。重复 ID 另查首次出现行。
+**结构通过后，接入方仍须复核语义。** 从受信请求、响应和授权清单重建证据，不能用待验结果自证。`decision` 核对状态与原因组合，`summarize` 检查行序、首次行和容量，`safe_decision` 按受信证据重算并逐字段比对分类、置信度、原因、建议动作和证据。例如把用例一的分类改为“可推进”，结构仍合法，却与 `forbidden_action` 矛盾。此时丢弃原判断，返回本地 `invalid_response`、需补信息、置信度 0、`verify_snapshot`。
+
+**回查顺序与冲突处理**
+
+1. **先区分计划与回执。** 预演 `proposed` 须有组号，`approval_required` 只进 `blockers`。回执 `queued` 只说明记录为入队，不带失败码。按授权项目、批次、原行号和达人 ID 核对，禁止跨批补行。
+2. **每行选一份观察。** 统一为 UTC，清单和所选回执距 `asOf` 不超过 30 分钟，回执不得晚于清单，清单不得晚于 `asOf`。等价重放合并。全有版本取最高版，全无版本取最新时刻。版本混用、同版异值、无版本同刻异值或升版时间倒退均报冲突。缺行、过旧或无法选定记录时标未知。
+3. **按清单查重复入队。** 每批按原序登记每位达人的首次行，即使首次被跳过。后续同 ID 行若为 `queued` 或 `failed/drain_budget_exceeded`，保留状态、时间及已有版本、原因和次数，在 `receipt` 中本地推导 `firstRow`（整数 1–999，须指向更早的同 ID 首次行，原始回执禁止传入）。在已有原因及适用的 `repeated_failure` 后追加 `duplicate_queue_conflict`。该行改为需人确认、置信度 0、`check_original`。不改写为平台已判重的 `duplicate`，不伪造 `relatedRow`。平台明确返回 `duplicate_in_request` 时，另核 `relatedRow` 是否指向首次行。
+4. **核验邮箱关联。** 仅采信平台的 `duplicate_email` 结论。`relatedRow` 必须指向同批更早的不同达人，且目标通过身份、时效、版本及业务校验。暂只接受无重复入队冲突的 `queued` 或已认领的预算失败。后者可推知曾入队，空正文失败无法证明已占用邮箱。目标不可信则移除关联，改为 `unknown/conflicting_receipt`。实际排重时点待确认，不用当前档案反推历史邮箱。
+5. **最后核对实际批次容量。** 每批独立统计上述可信入队行，已认领的预算失败也占名额。重放不重复计数，跳过、重复、重复入队冲突和缺乏占用证明的行不计。超过 200 行时，邮箱全不同则超限，有相同则违反排重。汇总追加 `batch_capacity_conflict`，优先判为需人确认、置信度 0、`verify_snapshot`，即使另有缺邮箱行也一样。保留逐行观察，不指定第 201 行有错。200 行入队加 800 行跳过不触发此冲突。
+
+两项冲突码只作为本地 `blockers`，不得写成平台 `reason` 或证据 `code`。行冲突及其失效的关联行均以置信度 0 计入常规汇总。两类冲突并存时仍以容量冲突决定汇总。预算失败始终由投递服务下轮重试原任务，Agent 不重建邀请。
 
 ### 2.3 两个边界用例
 
@@ -668,57 +682,31 @@
 
 ## 第 3 题　Workflow 实现（30 分）
 
-在本目录运行 `/usr/bin/python3 -B agent_bridge/verify.py`，即可[验收单测和三轮 CLI 输出](agent_bridge/verify.py)。
+在本目录运行 `/usr/bin/python3 -B agent_bridge/test_agent_bridge.py`，即可[验收单测和三轮 CLI 输出](agent_bridge/test_agent_bridge.py)。
 
 |评阅入口|核查位置|
 |---|---|
 |[运行说明](agent_bridge/README.md) · [输入样本](agent_bridge/fixtures/fixtures.json)|命令、环境、复跑比较、故障定位和 HTTPS 替换说明|
 |[Python CLI](agent_bridge/agent_bridge.py)|`call_tool` 负责受控调用。`filter_creators`、`plan_invite_batch`、`check_negotiation_items` 处理三项业务。`batch_decisions` 核回执，`run` 汇集判断，`generate` 写文件|
-|[单元测试](agent_bridge/test_agent_bridge.py) · [报告](report.md) · [日志](errors.log)|先看 P8 的逐行预演，再按 B18 原行号跨分类核对，最后看输入 12、13 出错后 14 是否成功|
+|[单元测试](agent_bridge/test_agent_bridge.py) · [报告](report.md) · [日志](errors.log)|按输入序号、项目、原行号和达人定位预演，关联行只在同次输入中查找。先看输入 2 的 P8 名单，再按 B18 原行号跨分类核对，最后看输入 12、13 出错后 14 是否成功|
 
 ## 第 4 题　一页交付说明（20 分）
 
-**交付范围**　离线 CLI 验收通过，不自动重试。Agent 仅查询、预演和拟稿。线上接入尚未联调。
+**离线接口**　CLI 用 `--fixtures` 读 JSON。三个工具分别接收筛选条件、项目与有序达人 ID、线程与报价项。宿主另供授权清单和回执。按第 2 题输出分类、置信度、阻碍、建议动作和证据。报告按类展示，日志只记安全定位、原因和等待秒数。
 
-### 接口与配置
+**Claude Code（接入设计，未联调）**　Skill 用 `name / description / allowed-tools` 限定筛选、预演和草稿，列禁参及停止条件。MCP 声明 `name / description / inputSchema / outputSchema`。服务端验权，调用方校验 `structuredContent` 后按受信证据复核状态、原因、分类与动作。
 
-**输入**　CLI 用 `--fixtures` 指定 JSON。宿主提供授权清单和逐行回执。三个工具分别接收以下参数。
+**n8n**　验参 → HTTP Request（固定 HTTPS 路由、POST、JSON、受管认证引用、超时）→ Switch。保留响应头和状态码，启用 Never Error 让非 2xx 进入分支，关闭 Retry On Fail。成功再验业务码。401 停会话重登，403 拒绝。超时、坏 JSON 或缺字段隔离后转人工。
 
-|工具|业务参数|
-|---|---|
-|`screen_creators`|地区、粉丝范围等筛选条件，`mode=keyword` 时必填 `aiQuery`|
-|`plan_invite_batch`|`projectId`、有序 `creatorIds`，邮箱由平台解析|
-|`draft_negotiation`|`threadId`、`negotiationItems`，项数须与交付清单一致|
+**重试**　429 仅由 n8n 的 Wait 按 Retry-After 等待（建议 1–86400 整数秒），网关复核授权及配额，原幂等标识和参数不变才重放。建议最多再试两次，等待值无效、条件不符或超限转人工。CLI 不重试。`drain_budget_exceeded` 保留 failed，投递服务下轮重试原任务，建议连续两次请负责人核查，禁止重建邀请。
 
-**输出**　每项判断含 `category`、`confidence`、`blockers`、`recommended_next_action`、`evidence`。按类写入 `report.md`，`errors.log` 仅记定位信息、原因码和等待秒数，不记录上游错误正文。
+**权限**　会话和密钥由网关保管，防止对话或日志泄露后被冒用。按平台规则，外发逐封或逐批核名单、收件关系和非空正文。还价、接受、拒绝会写入，确认报价会建单。登记视频、改成本或标签、隐藏、刷新、加标签均写库。以上须后台验归属并由人确认，版本变化重审。建议先核准新增费用。
 
-**Claude Code**　Skill 配置 `name / description / allowed-tools`，正文列禁参和停止条件。MCP 仅注册上表三项，声明 `name / description / inputSchema / outputSchema`，服务端校验权限和参数，调用方校验 `structuredContent`。
+**本地自查**　① 跑 `test_agent_bridge.py`，76 项通过。② 三轮比对两处报告和日志，与原件一致。③ 统计 `run(load())[0]` 得 39 份判断。④ 对读日志和报告，输入 12、13 出错后 14 仍命中 C11。⑤ 查输入 2 的 P8，拟邀仅第 1、9、10 行。
 
-**n8n**　触发 → 校验参数 → HTTP Request（固定 HTTPS 路由、POST、JSON、受管认证引用、超时）→ Switch。开启 Include Response Headers and Status、Never Error，关闭 Retry On Fail。先分 HTTP 状态，再校验成功响应并逐行判业务码。
+**自修记录**　B18 第 3 行引用无邮箱行仍判重复，汇总 4/4。单改引用或目标状态回放，发现初修仍误信空正文失败。两者都不能证明邮箱占用。`batch_decisions` 改查同批可信入队依据，两例均降至 3/4，第 3 行未知。入队与已认领预算失败对照仍为 4/4。三个版本的实跑对照见 README。
 
-### 重试与人工升级
-
-|信号|处理与停止条件（重试上限与升级次数为建议值）|
-|---|---|
-|HTTP 429|仅 n8n 用 Wait 按 `Retry-After` 等待（暂取 1–86400 整数秒）。网关复核授权与配额，确认原幂等标识仍有效且参数不变，才允许原样重放，最多再试两次。等待值异常、条件不符或次数耗尽转人工。|
-|`drain_budget_exceeded`|30 秒预算耗尽时，已认领未投递行保留 `failed`，由投递服务下轮重试原任务。Agent 和 n8n 不重建邀请。同一任务连续两次触发，另请负责人核查队列。|
-|401、403 或结果不明|401 停同会话并重登，403 拒绝并请管理员核权。超时或解析失败走错误输出，缺字段走校验失败分支，均隔离并人工查原请求，不盲重放。|
-
-**凭据**　受信网关保管会话凭据和服务端密钥。Agent 留存会使对话、日志或流程导出成为泄露途径，持有者可冒用身份或越权调用。
-
-**人工确认**　品牌方在后台逐封或逐批核对名单、收件关系和非空正文后确认外发。还价、接受、拒绝会改写议价记录，确认报价会建单，均须本人核准，版本冲突重审。登记视频、改成本或标签、隐藏、刷新、加标签均写库，须校验归属并由人确认。新增费用建议先核准。
-
-### 本地验收与修复
-
-**脚本验收**　在交付根目录执行 `/usr/bin/python3 -B agent_bridge/verify.py`。① 67 项单测通过。② 三轮比对两处报告和日志，均与原件逐字节一致。
-
-**另行复核**　③ 统计 `run(load())[0]` 得 39 份判断。④ 对读日志和报告，输入 12 解析失败、13 缺字段，14 仍命中 C11。⑤ 查报告 P8 的 `proposed`，仅第 1、9、10 行。⑥ 按 README 单跑 `RoundTwo`，8 项通过。
-
-**自查自修**　重放三个版本。旧版 B18 第 3 行指向无邮箱行仍判重复，可靠回执为 4/4。逐次只改引用或目标状态，发现仅核行号与身份不足，初修又漏掉空正文失败。两者均不能证明邮箱已被占用。`batch_decisions` 改查同批已核目标，仅认 queued 或已认领后预算耗尽。回放两例，第 3 行均为 `unknown`，行置信度为 0，汇总降至 3/4，两个有效对照仍为 4/4。
-
-### 上线日同步（拟发负责人）
-
-10:05 发现大量 `drain_budget_exceeded` 被标为永久失败，初判回执映射有误，影响批次待核。请先暂停该提示，提醒运营勿重发，保留服务端原任务重试。我会核对队列与原回执，确认后回滚错误映射、重算报告，10:30 前反馈影响范围及回归结果。
+**上线日拟发负责人**　10:05 发现大量预算耗尽被报永久失败，初判映射有误。请暂停误提示，提醒运营勿重发，保留原任务重试。我会核对队列和回执，确认后回滚映射、重算报告，10:30 前反馈影响范围及回归结果。
 
 ## 加分题　首版产品规划
 

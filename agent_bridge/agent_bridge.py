@@ -417,6 +417,8 @@ RULES = {
     "item_count_mismatch": (INFO, "correct_input", "数量不一致"),
     "missing_receipt": (INFO, "verify_snapshot", "缺少回执"),
     "conflicting_receipt": (HUMAN, "verify_snapshot", "身份、版本或时间冲突"),
+    "duplicate_queue_conflict": (HUMAN, "check_original", "同一达人重复入队冲突"),
+    "batch_capacity_conflict": (HUMAN, "verify_snapshot", "批次容量或排重冲突"),
     "stale_snapshot": (INFO, "verify_snapshot", "超过 30 分钟时效"),
     "unknown_result": (HUMAN, "check_original", "结果待核实"),
     "approval_required": (HUMAN, "review_plan", "待人工确认"),
@@ -431,10 +433,19 @@ PLAN_FAIL = {"history_unknown", "missing_field", "invalid_response", "email_reso
 RECEIPT_FAIL = {"drain_budget_exceeded", "empty_content", "unknown_result"}
 
 
+def queue_observation(e):
+    return e["status"] == "queued" or (
+        e["status"] == "failed" and e.get("code") == "drain_budget_exceeded")
+
+
+def trusted_occupancy(e):
+    return queue_observation(e) and "firstRow" not in e
+
+
 def row_semantics(e):
     plan = e["kind"] == "plan"
     fields(e, "source at kind projectId row creatorId status" + ("" if plan else " batchId"),
-           "code relatedRow " + ("group" if plan else "version consecutiveFailures"))
+           "code relatedRow " + ("group" if plan else "version consecutiveFailures firstRow"))
     require(identifier(e["projectId"], "P") and identifier(e["creatorId"], "C") and number(e["row"], 1, 1000))
     status, code = e["status"], e.get("code")
     if plan:
@@ -443,6 +454,8 @@ def row_semantics(e):
             require(number(e["group"], 1, (e["row"]-1)//200+1))
     else:
         require(identifier(e["batchId"], "B"))
+        if "firstRow" in e:
+            require(queue_observation(e) and number(e["firstRow"], 1, e["row"]-1))
         if "version" in e:
             require(number(e["version"], 1) and status != "unknown")
         if "consecutiveFailures" in e:
@@ -512,6 +525,9 @@ def decision(e, response=False):
     blockers = [code] if code else []
     if e.get("consecutiveFailures", 0) >= 2:
         blockers.append("repeated_failure")
+    if "firstRow" in e:
+        blockers.append("duplicate_queue_conflict")
+        confidence = 0
     if blockers:
         category, action, _ = RULES[blockers[-1]]
         if code == "rate_limited" and "retryAfterSeconds" not in e:
@@ -533,10 +549,23 @@ def summarize(manifest, rows):
     require(len(rows) == manifest["expectedCount"] and rows)
     best = min(rows, key=lambda d: (INFO, HUMAN, GO).index(d["category"]))
     reliable = sum(r["confidence"] for r in rows)
+    evidence = [r["evidence"][0] for r in rows]
+    # safe_decision 重建汇总时同样校验首次行定位，不能靠删标记恢复满分。
+    first_rows = {}
+    for n, e in enumerate(evidence, 1):
+        require(e["kind"] == "receipt" and e["row"] == n and
+                all(e[k] == manifest[k] for k in ("projectId", "batchId", "source")))
+        first = first_rows.setdefault(e["creatorId"], n)
+        expected = first if first != n and queue_observation(e) else None
+        require(e.get("firstRow") == expected)
+    blockers = list(dict.fromkeys(c for r in rows for c in r["blockers"]))
+    if sum(map(trusted_occupancy, evidence)) > 200:
+        return dict(category=HUMAN, confidence=0, blockers=blockers+["batch_capacity_conflict"],
+                    recommended_next_action="verify_snapshot", evidence=[manifest]+evidence)
     return dict(category=best["category"], confidence=1 if reliable == len(rows) else .5 if reliable else 0,
-                blockers=list(dict.fromkeys(c for r in rows for c in r["blockers"])),
+                blockers=blockers,
                 recommended_next_action=best["recommended_next_action"],
-                evidence=[manifest]+[r["evidence"][0] for r in rows])
+                evidence=[manifest]+evidence)
 
 
 def safe_decision(candidate, index, trusted, response=False):
@@ -607,7 +636,7 @@ def result_diagnostics(data):
             yield f"result input={i} missing_field"
 
 
-def receipt(base, records, ids, now, cutoff):
+def receipt(base, records, ids, now, cutoff, first):
     unknown = dict(base, status="unknown")
     if now-cutoff > WINDOW:
         return dict(unknown, code="stale_snapshot")
@@ -632,7 +661,7 @@ def receipt(base, records, ids, now, cutoff):
         if "relatedRow" in result:
             n = result["relatedRow"]
             if result["code"] == "duplicate_in_request":
-                require(ids.index(r["creatorId"])+1 == n)
+                require(first == n)
             else:
                 require(ids[n-1] != r["creatorId"])
         return result
@@ -676,18 +705,25 @@ def batch_decisions(data, snapshot, index, logs):
     base = dict(source="mock", projectId=pid, batchId=bid, at=snapshot["observedAt"])
     manifest = dict(base, kind="manifest", expectedCount=len(ids))
     rows = []
+    first_rows = {}
     for n, cid in enumerate(ids, 1):
         ref = dict(base, kind="receipt", row=n, creatorId=cid)
-        result = receipt(ref, by_row[n], ids, now, cutoff)
+        first = first_rows.setdefault(cid, n)
+        result = receipt(ref, by_row[n], ids, now, cutoff, first)
+        if first != n and queue_observation(result):
+            # 清单推导的冲突定位，不改写服务端状态或伪造 relatedRow。
+            result["firstRow"] = first
         if result.get("code") == "duplicate_email":
             # receipt 已核对更早行号和不同达人。只查本批已复核的原任务，不查当前邮箱。
             target = rows[result["relatedRow"]-1]["evidence"][0]
             # 已认领的预算失败可追溯至入队，空正文失败无法确定排重时点。
-            if not (target["status"] == "queued" or
-                    (target["status"] == "failed" and target.get("code") == "drain_budget_exceeded")):
+            if not trusted_occupancy(target):
                 result = dict(ref, status="unknown", code="conflicting_receipt")
         rows.append(decision(result))
-    return [summarize(manifest, rows)] + rows
+    summary = summarize(manifest, rows)
+    if "batch_capacity_conflict" in summary["blockers"]:
+        logs.append(f"receipt input={index} batch_capacity_conflict")
+    return [summary] + rows
 
 
 def error_decision(index, error, response=True):
@@ -838,8 +874,13 @@ def describe(d):
                 f"{x.get('deliverableId', '未指定')} {x['amountMinor']}" for x in e["items"]))
     elif kind == "manifest":
         obj = f"{e['projectId']} / {e['batchId']} 汇总"
-        valid = sum(r.get("code") not in UNKNOWN for r in d["evidence"][1:])
-        facts.append(f"可靠回执 {valid}/{e['expectedCount']}，无法据此确认全部发出")
+        rows = d["evidence"][1:]
+        if "batch_capacity_conflict" in d["blockers"]:
+            facts.append(f"批次容量或排重冲突，入队或已认领共 {sum(map(trusted_occupancy, rows))} 行，无法同时满足邮箱去重与每批最多 200 个不同有效邮箱的规则")
+            action = "请负责人核查原任务、邮箱排重和批次容量，不重新创建邀请"
+        else:
+            valid = sum(r.get("code") not in UNKNOWN and "firstRow" not in r for r in rows)
+            facts.append(f"可靠回执 {valid}/{e['expectedCount']}，无法据此确认全部发出")
     else:
         obj = e["projectId"] + (" 预演" if kind == "plan" else " / "+e["batchId"])
         obj += f" 第 {e['row']} 行 {e['creatorId']}"
@@ -850,6 +891,12 @@ def describe(d):
                 facts.append(f"{label} {e[k]}")
         if "repeated_failure" in d["blockers"]:
             action = "请负责人核查，"+RETRY
+        if "firstRow" in e:
+            facts[0] = "回执记录为"+facts[0]
+            facts.append(f"该达人首次出现于第 {e['firstRow']} 行")
+            action = "请负责人核查原任务，勿新建邀请"
+            if e["status"] == "failed":
+                action += "，"+RETRY
     if kind != "manifest":
         facts.extend(f"{RULES[c][2]} ({c})" for c in d["blockers"])
     if "at" in e:
@@ -871,7 +918,7 @@ def render(decisions, input_numbers=None):
         for pos, d in enumerate(decisions):
             if d["category"] == category:
                 obj, *cells = describe(d)
-                if input_numbers is not None and d["evidence"][0].get("kind") in ("screen", "draft"):
+                if input_numbers is not None and d["evidence"][0].get("kind") in ("screen", "draft", "plan"):
                     obj = f"输入 {input_numbers[pos]} · {obj}"
                 lines.append("| "+" | ".join(map(escape, [obj]+cells))+" |")
         lines.append("")

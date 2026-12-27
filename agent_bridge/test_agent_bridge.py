@@ -1,3 +1,7 @@
+import os
+import shutil
+import subprocess
+import sys
 import json
 import tempfile
 import unittest
@@ -742,3 +746,177 @@ class BoundaryChecks(Base):
         for i in (2, 3):
             self.assertIn(f"result input={i} missing_field", logs)
         self.assertIn("receipt input=15 row=4 drain_budget_exceeded", logs)
+
+
+class RoundThree(Base):
+    def setUp(self):
+        super().setUp()
+        self.snap = self.data["authorizedSnapshots"][0]
+        self.rs = self.data["invitationResults"]
+
+    def b18(self):
+        ds, logs, _ = ab.run(self.data)
+        return [d for d in ds if d["evidence"][0].get("batchId") == "B18"], logs
+
+    def test_r01_repeated_queue(self):
+        prior = ab.run(self.data)[0]
+        self.snap["expectedCreatorIds"][3] = "C11"
+        self.rs[3] = dict(self.rs[0], row=4)
+        ds, logs, _ = ab.run(self.data)
+        self.assertEqual(ds[-7:], prior[-7:])
+        batch = [d for d in ds if d["evidence"][0].get("batchId") == "B18"]
+        row = batch[4]
+        self.assertEqual((row["confidence"], batch[0]["confidence"], ab.describe(batch[0])[2].split("，")[0]),
+                         (0, .5, "可靠回执 3/4"))
+        self.assertEqual(row["evidence"][0]["status"], "queued")
+        self.assertEqual(row["evidence"][0]["firstRow"], 1)
+        self.assertEqual(row["blockers"], ["duplicate_queue_conflict"])
+        self.assertEqual(row["recommended_next_action"], "check_original")
+        self.assertIn("receipt input=15 row=4 duplicate_queue_conflict", logs)
+        self.assertIn("原任务", ab.describe(row)[-1])
+
+    def test_r01_claim_and_dependent_link(self):
+        self.snap["expectedCreatorIds"][3] = self.rs[3]["creatorId"] = "C11"
+        self.snap["expectedCreatorIds"].append("C99")
+        self.rs.append(dict(self.rs[2], row=5, creatorId="C99", relatedRow=4))
+        for count in (1, 2):
+            with self.subTest(count=count):
+                self.rs[3]["consecutiveFailures"] = count
+                batch, logs = self.b18()
+                row = batch[4]
+                self.assertEqual((row["category"], row["confidence"], batch[5]["confidence"]),
+                                 ("需人确认", 0, 0))
+                self.assertEqual(row["evidence"][0]["code"], "drain_budget_exceeded")
+                self.assertEqual("repeated_failure" in row["blockers"], count == 2)
+                self.assertIn("需由服务端下一轮重试原任务", ab.describe(row)[-1])
+                self.assertIn("duplicate_queue_conflict", batch[0]["blockers"])
+                self.assertEqual(batch[5]["blockers"], ["conflicting_receipt"])
+
+    def test_r01_first_skip_expiry_and_valid_duplicate(self):
+        self.snap["expectedCreatorIds"][3] = "C21"
+        self.rs[3] = dict(self.rs[0], row=4, creatorId="C21")
+        self.assertEqual(self.b18()[0][4]["confidence"], 0)
+        self.rs[3].update(status="duplicate", reason="duplicate_in_request", relatedRow=2)
+        self.assertEqual(self.b18()[0][4]["blockers"], ["duplicate_in_request"])
+        for i in (1, 3):
+            self.rs[i] = dict(self.rs[0], row=i+1, creatorId="C21", status="skipped", reason="project_expired")
+        self.assertEqual(self.b18()[0][4]["blockers"], ["project_expired"])
+
+    def capacity(self, n):
+        ids = [f"C{i}" for i in range(1, n+1)]
+        self.snap["expectedCreatorIds"] = ids
+        self.data.update(scenarios=[], authorizedSnapshots=[self.snap])
+        self.rs[:] = [dict(self.rs[0], row=i, creatorId=cid) for i, cid in enumerate(ids, 1)]
+
+    def test_r02_capacity_and_safe_decision(self):
+        self.capacity(201)
+        batch, logs = self.b18()
+        summary = batch[0]
+        self.assertEqual((summary["category"], summary["confidence"]), ("需人确认", 0))
+        self.assertEqual(summary["blockers"], ["batch_capacity_conflict"])
+        self.assertEqual(summary["recommended_next_action"], "verify_snapshot")
+        self.assertEqual(len(batch), 202)
+        self.assertTrue(all(d["confidence"] == 1 and d["evidence"][0]["status"] == "queued"
+                            for d in batch[1:]))
+        self.assertIn("receipt input=1 batch_capacity_conflict", logs)
+        self.assertIn("容量", ab.describe(summary)[2])
+        self.assertNotIn("可靠回执 201/201", ab.render(batch))
+        forged = dict(summary, confidence=1, category="可推进", blockers=[])
+        self.assertEqual(ab.safe_decision(forged, 1, summary["evidence"])["blockers"], ["invalid_response"])
+
+    def test_r02_budget_and_priority(self):
+        self.capacity(202)
+        self.rs[200].update(status="failed", reason="drain_budget_exceeded")
+        self.rs[201].update(status="skipped", reason="no_email")
+        for size in (202, 201):
+            with self.subTest(size=size):
+                del self.rs[size:]
+                del self.snap["expectedCreatorIds"][size:]
+                batch, logs = self.b18()
+                self.assertEqual((batch[0]["category"], batch[0]["confidence"]), ("需人确认", 0))
+                self.assertIn("batch_capacity_conflict", batch[0]["blockers"])
+                self.assertEqual(batch[201]["recommended_next_action"], "server_retry")
+                self.assertIn("需由服务端下一轮重试原任务", ab.describe(batch[201])[-1])
+
+    def test_r02_exclusions(self):
+        self.capacity(1000)
+        for r in self.rs[200:]:
+            r.update(status="skipped", reason="no_email")
+        for size in (1000, 201, 200):
+            with self.subTest(size=size):
+                del self.rs[size:]
+                del self.snap["expectedCreatorIds"][size:]
+                summary = self.b18()[0][0]
+                self.assertNotIn("batch_capacity_conflict", summary["blockers"])
+                self.assertEqual(summary["confidence"], 1)
+
+    def test_r02_unreliable_and_nonoccupying(self):
+        self.capacity(207)
+        self.rs[200].update(status="duplicate", reason="duplicate_email", relatedRow=1)
+        self.rs[201].update(status="failed", reason="empty_content")
+        self.rs[202].update(status="failed", reason="unrecognized")
+        self.rs[203]["observedAt"] = "2026-06-01T01:44:59Z"
+        self.rs[204]["creatorId"] = "C1"
+        self.snap["expectedCreatorIds"][204] = "C1"
+        self.rs.pop()
+        self.rs.append(dict(self.rs[-1], status="skipped", reason="no_email"))
+        batch, _ = self.b18()
+        self.assertEqual(batch[0]["confidence"], .5)
+        self.assertNotIn("batch_capacity_conflict", batch[0]["blockers"])
+        self.assertEqual([d["confidence"] for d in batch[201:]], [1, 1, 0, 0, 0, 0, 0])
+
+    def test_r02_replay_versions_and_batches(self):
+        self.capacity(200)
+        self.rs.extend([dict(self.rs[0], observedAt="2026-06-01T02:15:00Z") for _ in range(4)])
+        self.rs.append(dict(self.rs[0], version=2, status="failed", reason="drain_budget_exceeded"))
+        self.data["authorizedSnapshots"].append(dict(self.snap, batchId="B90"))
+        self.rs.extend([dict(r, batchId="B90") for r in self.rs[:200]])
+        ds, logs, _ = ab.run(self.data)
+        self.assertEqual(len(ds), 402)
+        self.assertEqual([ds[i]["confidence"] for i in (0, 201)], [1, 1])
+        self.assertEqual(ds[1]["recommended_next_action"], "server_retry")
+        self.assertNotIn("batch_capacity_conflict", str(logs))
+
+    def test_r03_two_previews(self):
+        self.data.update(authorizedSnapshots=[], invitationResults=[], scenarios=[
+            dict(tool=ab.PLAN, scope="a", params=dict(projectId="P8", creatorIds=[cid, "C31"]))
+            for cid in ("C11", "C41")])
+        indices = []
+        ds, _, _ = ab.run(self.data, indices)
+        self.assertEqual(indices, [1, 1, 2, 2])
+        report = ab.render(ds, indices)
+        self.assertIn("输入 1 · P8 预演 第 2 行 C31 | 可推进 | 重复 (duplicate)，关联行 1", report)
+        self.assertIn("输入 1 · P8 预演 第 1 行 C11", report)
+        self.assertIn("输入 2 · P8 预演 第 2 行 C31 | 需人确认 | 拟邀请", report)
+        self.assertIn("输入 2 · P8 预演 第 1 行 C41", report)
+
+
+HERE = Path(__file__).resolve().parent
+
+
+def main():
+    """在临时目录验收交付样本，不覆盖原报告。"""
+    python = [sys.executable, "-B"]
+    subprocess.run(python + ["-m", "unittest", "discover"], cwd=HERE, check=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / "agent_bridge"
+        work.mkdir()
+        shutil.copy2(HERE / "agent_bridge.py", work)
+        shutil.copytree(HERE / "fixtures", work / "fixtures")
+        fixture = Path("fixtures/fixtures.json")
+        original = (HERE / fixture).read_bytes()
+        for n, seed in enumerate(("19", "19", "151"), 1):
+            subprocess.run(python + ["agent_bridge.py"], cwd=work, check=True,
+                           env=dict(os.environ, PYTHONHASHSEED=seed))
+            if (work / fixture).read_bytes() != original:
+                raise SystemExit("样本被修改")
+            for name in ("report.md", "errors.log"):
+                expected = (HERE / name).read_bytes()
+                for folder in (HERE.parent, work, work.parent):
+                    if (folder / name).read_bytes() != expected:
+                        raise SystemExit(f"第 {n} 轮文件不一致，检查 {folder / name}")
+            print(f"第 {n} 轮通过（哈希种子 {seed}），两处报告和日志与交付原件逐字节一致，样本未变。")
+
+
+if __name__ == "__main__":
+    main()
